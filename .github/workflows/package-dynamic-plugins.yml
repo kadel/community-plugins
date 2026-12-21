@@ -86,10 +86,20 @@ jobs:
             image="${REGISTRY}/${repo}/$(echo "$name" | sed 's/^@//' | tr '/[:upper:]' '-[:lower:]')"
             echo "=== Building $name -> $image ==="
 
-            # Embed workspace-local dependencies (e.g. *-common, *-node) so
-            # unpublished packages in the same workspace resolve cleanly.
+            # Embed workspace-local dependencies (e.g. *-common, *-node) and
+            # optional Backstage node libraries not shipped in RHDH's core image.
             embed_args=()
-            for dep in $(node -p "Object.entries(require('./$pkg').dependencies || {}).filter(([, v]) => String(v).startsWith('workspace:')).map(([k]) => k).join(' ')"); do
+            for dep in $(node -p "
+              const extra = new Set([
+                '@backstage/plugin-notifications-node',
+                '@backstage/plugin-signals-node',
+                '@backstage/plugin-events-node',
+              ]);
+              Object.entries(require('./$pkg').dependencies || {})
+                .filter(([k, v]) => String(v).startsWith('workspace:') || extra.has(k))
+                .map(([k]) => k)
+                .join(' ');
+            "); do
               embed_args+=(--embed-package "$dep")
             done
 
