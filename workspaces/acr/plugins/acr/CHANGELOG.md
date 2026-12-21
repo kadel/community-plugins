@@ -1,5 +1,11 @@
 # @backstage-community/plugin-acr
 
+## 1.30.2
+
+### Patch Changes
+
+- 0a09876: Updated dependency `@playwright/test` to `1.66.1`.
+
 ## 1.30.1
 
 ### Patch Changes
