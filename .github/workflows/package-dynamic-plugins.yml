@@ -57,11 +57,9 @@ jobs:
         run: yarn backstage-cli repo build --all
 
       - name: Login to ghcr.io
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${GH_TOKEN}" | podman login "${REGISTRY}" -u "${{ github.actor }}" --password-stdin
 
       - name: Export, package, and push each plugin as an OCI image
         env:
@@ -98,13 +96,15 @@ jobs:
             (
               cd "$dir"
               rhdh-cli plugin export "${embed_args[@]}"
-              rhdh-cli plugin package --tag "${image}:${COMMIT_SHA}" --container-tool docker
+              rhdh-cli plugin package \
+                --tag "${image}:${COMMIT_SHA}" \
+                --annotation "org.opencontainers.image.source=https://github.com/${REPO}"
             )
 
-            docker push "${image}:${COMMIT_SHA}"
-            docker tag "${image}:${COMMIT_SHA}" "${image}:latest"
-            docker push "${image}:latest"
+            podman push "${image}:${COMMIT_SHA}"
+            podman tag "${image}:${COMMIT_SHA}" "${image}:latest"
+            podman push "${image}:latest"
 
-            digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${image}:${COMMIT_SHA}")
+            digest=$(podman inspect --format='{{index .RepoDigests 0}}' "${image}:${COMMIT_SHA}")
             echo "- \`oci://${image}:${COMMIT_SHA}\` (\`${digest}\`)" >> "$GITHUB_STEP_SUMMARY"
           done
