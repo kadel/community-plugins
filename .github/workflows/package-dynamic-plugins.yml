@@ -66,11 +66,11 @@ jobs:
       - name: Export, package, and push each plugin as an OCI image
         env:
           CI: "false"
-          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          owner="${OWNER,,}"
+          repo="${REPO,,}"
 
           for pkg in plugins/*/package.json; do
             dir=$(dirname "$pkg")
@@ -85,7 +85,7 @@ jobs:
                 ;;
             esac
 
-            image="${REGISTRY}/${owner}/$(echo "$name" | sed 's/^@//' | tr '/[:upper:]' '-[:lower:]')"
+            image="${REGISTRY}/${repo}/$(echo "$name" | sed 's/^@//' | tr '/[:upper:]' '-[:lower:]')"
             echo "=== Building $name -> $image ==="
 
             # Embed workspace-local dependencies (e.g. *-common, *-node) so
