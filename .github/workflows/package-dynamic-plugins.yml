@@ -1,0 +1,103 @@
+name: Package Dynamic Plugins
+
+on:
+  push:
+    branches: [oci-package]
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: "Workspace directory name under workspaces/"
+        required: false
+        default: "proxmox"
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_OPTIONS: --max-old-space-size=8192
+  REGISTRY: ghcr.io
+  HUSKY: "0"
+
+jobs:
+  package-plugins:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workspaces/${{ inputs.workspace || 'proxmox' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org/
+
+      - name: Enable Corepack
+        working-directory: .
+        run: corepack enable
+
+      - name: Install rhdh-cli
+        working-directory: .
+        run: npm install -g @red-hat-developer-hub/cli@latest
+
+      - name: Install dependencies
+        run: yarn install
+
+      - name: Typecheck
+        run: yarn tsc:full
+
+      - name: Build packages
+        run: yarn backstage-cli repo build --all
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Export, package, and push each plugin as an OCI image
+        env:
+          CI: "false"
+          OWNER: ${{ github.repository_owner }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          owner="${OWNER,,}"
+
+          for pkg in plugins/*/package.json; do
+            dir=$(dirname "$pkg")
+            role=$(node -p "require('./$pkg').backstage?.role || ''")
+            name=$(node -p "require('./$pkg').name")
+
+            case "$role" in
+              frontend-plugin|frontend-plugin-module|backend-plugin|backend-plugin-module) ;;
+              *)
+                echo "Skipping library package $name ($role)"
+                continue
+                ;;
+            esac
+
+            image="${REGISTRY}/${owner}/$(echo "$name" | sed 's/^@//' | tr '/[:upper:]' '-[:lower:]')"
+            echo "=== Building $name -> $image ==="
+
+            (
+              cd "$dir"
+              rhdh-cli plugin export
+              rhdh-cli plugin package --tag "${image}:${COMMIT_SHA}" --container-tool docker
+            )
+
+            docker push "${image}:${COMMIT_SHA}"
+            docker tag "${image}:${COMMIT_SHA}" "${image}:latest"
+            docker push "${image}:latest"
+
+            digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${image}:${COMMIT_SHA}")
+            echo "- \`oci://${image}:${COMMIT_SHA}\` (\`${digest}\`)" >> "$GITHUB_STEP_SUMMARY"
+          done
