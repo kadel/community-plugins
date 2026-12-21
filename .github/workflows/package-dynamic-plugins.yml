@@ -88,9 +88,16 @@ jobs:
             image="${REGISTRY}/${owner}/$(echo "$name" | sed 's/^@//' | tr '/[:upper:]' '-[:lower:]')"
             echo "=== Building $name -> $image ==="
 
+            # Embed workspace-local dependencies (e.g. *-common, *-node) so
+            # unpublished packages in the same workspace resolve cleanly.
+            embed_args=()
+            for dep in $(node -p "Object.entries(require('./$pkg').dependencies || {}).filter(([, v]) => String(v).startsWith('workspace:')).map(([k]) => k).join(' ')"); do
+              embed_args+=(--embed-package "$dep")
+            done
+
             (
               cd "$dir"
-              rhdh-cli plugin export
+              rhdh-cli plugin export "${embed_args[@]}"
               rhdh-cli plugin package --tag "${image}:${COMMIT_SHA}" --container-tool docker
             )
 
